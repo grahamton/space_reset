@@ -1,0 +1,121 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const { preparePhoto, analyzePhoto } = vi.hoisted(() => ({
+  preparePhoto: vi.fn(),
+  analyzePhoto: vi.fn()
+}));
+vi.mock('../modules/imageModule.js', () => ({ preparePhoto }));
+vi.mock('../modules/visionModule.js', () => ({ analyzePhoto }));
+
+import App from '../App.jsx';
+
+const steps = ['Wash the knife.', 'Throw away the towel.'].map((action, i) => ({
+  id: `s${i + 1}`,
+  action,
+  thing: 'thing',
+  minutes: 2,
+  box: { x: 0.1, y: 0.1, w: 0.2, h: 0.2 }
+}));
+
+const takePhoto = async (user) =>
+  user.upload(
+    screen.getByLabelText('Take a photo'),
+    new File(['x'], 'room.jpg', { type: 'image/jpeg' })
+  );
+
+describe('App', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    preparePhoto.mockResolvedValue({ dataUrl: 'data:image/jpeg;base64,AAAA', width: 4, height: 3 });
+    analyzePhoto.mockResolvedValue({ status: 'ok', note: '', steps });
+  });
+
+  it('circles one step at a time and finishes', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await takePhoto(user);
+    expect(await screen.findByText('Wash the knife.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Circled in the photo: thing')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Step 2 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(screen.getByText('2 things done.')).toBeInTheDocument();
+  });
+
+  it('sends a skipped step to the back, and ends once everything left is skipped', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await takePhoto(user);
+    await screen.findByText('Wash the knife.');
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText('Throw away the towel.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+
+    expect(screen.getByText('Stopping here is fine.')).toBeInTheDocument();
+  });
+
+  it('moves focus to the next instruction after Done and Skip, but not at first', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await takePhoto(user);
+    expect(await screen.findByText('Wash the knife.')).not.toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText('Throw away the towel.')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Wash the knife.')).toHaveFocus();
+  });
+
+  it('keeps a running timer across a reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await takePhoto(user);
+    await user.click(await screen.findByRole('button', { name: 'Start a 2-minute timer' }));
+    first.unmount();
+
+    render(<App />);
+
+    expect(screen.getByRole('timer')).toHaveTextContent(/^(2:00|1:5\d)$/);
+  });
+
+  it('picks up where it left off after a reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await takePhoto(user);
+    await screen.findByText('Wash the knife.');
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    first.unmount();
+
+    render(<App />);
+
+    expect(screen.getByText('Throw away the towel.')).toBeInTheDocument();
+  });
+
+  it('shows the note when there is nothing to do', async () => {
+    analyzePhoto.mockResolvedValue({ status: 'retake', note: 'Too dark. Try again.', steps: [] });
+    const user = userEvent.setup();
+    render(<App />);
+
+    await takePhoto(user);
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Too dark. Try again.');
+  });
+
+  it('shows a failure and lets the person try again', async () => {
+    analyzePhoto.mockRejectedValue(new Error('Analysis failed. Try again?'));
+    const user = userEvent.setup();
+    render(<App />);
+
+    await takePhoto(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Analysis failed');
+    expect(screen.getByLabelText('Take a photo')).toBeInTheDocument();
+  });
+});

@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
-    "copy-check": "node scripts/copy-check.js"
+    "step-check": "node scripts/step-check.js"
   },
   "dependencies": {
     "lucide-react": "^0.344.0",

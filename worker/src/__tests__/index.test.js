@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { parse, RateLimitError, AuthenticationError } = vi.hoisted(() => ({
+const { parse, systemOne, RateLimitError, AuthenticationError } = vi.hoisted(() => ({
   parse: vi.fn(),
+  systemOne: vi.fn(),
   RateLimitError: class RateLimitError extends Error {},
   AuthenticationError: class AuthenticationError extends Error {}
 }));
@@ -17,6 +18,14 @@ vi.mock('@anthropic-ai/sdk', () => {
   Anthropic.BadRequestError = class BadRequestError extends Error {};
   return { default: Anthropic };
 });
+
+vi.mock('@typesafe-ai/sdk', () => ({
+  TypeSafeClient: class {
+    systemOne(request) {
+      return systemOne(request);
+    }
+  }
+}));
 
 const { default: worker, MissionQuota } = await import('../index.js');
 
@@ -45,30 +54,41 @@ const missionsRequest = (body = {}) =>
     body: JSON.stringify({
       image: 'AAAA',
       mimeType: 'image/jpeg',
-      personaId: 'drillSergeant',
-      roomType: 'kitchen',
-      difficulty: 'hard',
+      width: 1000,
+      height: 500,
       ...body
     })
   });
 
-const okResponse = (missions, status = 'ok', note = 'Let’s get this done.') => ({
+const sampleStep = {
+  action: 'Wash the knife and put it in the drawer.',
+  thing: 'chef knife',
+  where_now: 'on the cutting board',
+  where_to: 'the drawer',
+  minutes: 2,
+  box: { x1: 100, y1: 50, x2: 300, y2: 150 }
+};
+
+const okResponse = (steps, status = 'ok', note = '') => ({
   stop_reason: 'end_turn',
-  parsed_output: { status, note, missions }
+  parsed_output: { scene: 'A kitchen after dinner.', status, note, steps }
 });
 
-const sampleMission = {
-  title: 'Dish Dash',
-  description: 'Move every dish to the sink.',
-  time: 300,
-  type: 'dishes',
-  strategy: 'Do not wash. Just relocate.'
-};
+/** Jev answers: every step is fine unless overridden by id. */
+const jevAnswers = (overrides = {}) => async (request) => ({
+  answers: Object.fromEntries(
+    Object.entries(request.questions).map(([id, question]) => [
+      id,
+      overrides[id] ?? (question.type === 'choice' ? { choice: 'put_away' } : { noul: 0.05 })
+    ])
+  )
+});
 
 describe('mission worker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     quotaObjects.clear();
+    systemOne.mockImplementation(jevAnswers());
   });
 
   describe('routing', () => {
@@ -101,7 +121,7 @@ describe('mission worker', () => {
     };
 
     beforeEach(() => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+      parse.mockResolvedValue(okResponse([sampleStep]));
     });
 
     it('blocks browser calls from a page that is not allowed, before calling Claude', async () => {
@@ -237,140 +257,100 @@ describe('mission worker', () => {
     });
   });
 
-  describe('mission generation', () => {
-    it('returns missions with stable ids assigned server-side', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission, { ...sampleMission, type: 'trash' }]));
+  describe('analysis', () => {
+  const WITH_JEV = { ...ENV, TYPESAFE_API_KEY: 'jev-key' };
+  const analyze = async (env = WITH_JEV) => (await worker.fetch(missionsRequest(), env)).json();
 
-      const res = await worker.fetch(missionsRequest(), ENV);
-      const body = await res.json();
+    it('sends the photo and its size to Claude, with no persona', async () => {
+      parse.mockResolvedValue(okResponse([sampleStep]));
 
-      expect(res.status).toBe(200);
-      expect(body.status).toBe('ok');
-      expect(body.missions.map((m) => m.id)).toEqual(['m1', 'm2']);
-      expect(body.missions[0].title).toBe('Dish Dash');
-    });
-
-    it("rounds times to 30 seconds and caps them at the difficulty's limit", async () => {
-      parse.mockResolvedValue(
-        okResponse([1000, 95, 10].map((time) => ({ ...sampleMission, time })))
-      );
-
-      const hard = await (await worker.fetch(missionsRequest(), ENV)).json();
-      expect(hard.missions.map((m) => m.time)).toEqual([900, 90, 30]);
-
-      const easy = await (await worker.fetch(missionsRequest({ difficulty: 'easy' }), ENV)).json();
-      expect(easy.missions.map((m) => m.time)).toEqual([300, 90, 30]);
-    });
-
-    it('returns 200 for a retake with no missions, carrying the note through', async () => {
-      const note = 'Too blurry to see the room. Try again from the doorway.';
-      parse.mockResolvedValue(okResponse([], 'retake', note));
-
-      const res = await worker.fetch(missionsRequest(), ENV);
-      const body = await res.json();
-
-      expect(res.status).toBe(200);
-      expect(body.status).toBe('retake');
-      expect(body.note).toBe(note);
-      expect(body.missions).toEqual([]);
-    });
-
-    it('returns 200 for a tidy room with zero or a couple of small missions', async () => {
-      parse.mockResolvedValue(okResponse([], 'tidy', 'Already looking good in here.'));
-
-      const res = await worker.fetch(missionsRequest(), ENV);
-      const body = await res.json();
-
-      expect(res.status).toBe(200);
-      expect(body.status).toBe('tidy');
-      expect(body.missions).toEqual([]);
-    });
-
-    it('sends the persona as a system prompt and the photo as an image block', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
-
-      await worker.fetch(missionsRequest(), ENV);
+      await analyze();
 
       const params = parse.mock.calls[0][0];
       expect(params.model).toBe('claude-sonnet-5');
-      expect(params.system).toMatch(/Drill Sergeant/i);
-
+      expect(params.system).toBeUndefined();
       const [imageBlock, textBlock] = params.messages[0].content;
-      expect(imageBlock).toEqual({
-        type: 'image',
-        source: { type: 'base64', media_type: 'image/jpeg', data: 'AAAA' }
-      });
-      expect(textBlock.type).toBe('text');
+      expect(imageBlock.source).toEqual({ type: 'base64', media_type: 'image/jpeg', data: 'AAAA' });
+      expect(textBlock.text).toMatch(/1000 x 500 pixels/);
+      expect(params.max_tokens).toBeLessThanOrEqual(8000);
     });
 
-    it('folds room type and difficulty into the prompt', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('returns steps with ids and boxes as fractions of the photo', async () => {
+      parse.mockResolvedValue(okResponse([sampleStep]));
 
-      await worker.fetch(missionsRequest(), ENV);
+      const body = await analyze();
 
-      const prompt = parse.mock.calls[0][0].messages[0].content[1].text;
-      expect(prompt).toMatch(/kitchen/i);
-      expect(prompt).toMatch(/ambitious/i); // hard
-      expect(prompt).toMatch(/Never exceed 900 seconds/); // hard -> 15 min cap
+      expect(body.status).toBe('ok');
+      expect(body.filtered).toBe(true);
+      expect(body.steps).toHaveLength(1);
+      expect(body.steps[0]).toMatchObject({ id: 's1', action: sampleStep.action, minutes: 2 });
+      expect(body.steps[0].box.x).toBeCloseTo(0.1);
+      expect(body.steps[0].box.y).toBeCloseTo(0.1);
+      expect(body.steps[0].box.w).toBeCloseTo(0.2);
+      expect(body.steps[0].box.h).toBeCloseTo(0.2);
     });
 
-    it('defaults an omitted mission count to auto, letting the photo decide', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('clamps boxes that stray outside the photo, and silly times', async () => {
+      parse.mockResolvedValue(
+        okResponse([{ ...sampleStep, minutes: 90, box: { x1: -50, y1: 0, x2: 4000, y2: 500 } }])
+      );
 
-      await worker.fetch(missionsRequest({ missionCount: undefined }), ENV);
+      const [step] = (await analyze()).steps;
 
-      const prompt = parse.mock.calls[0][0].messages[0].content[1].text;
-      expect(prompt).toMatch(/roughly 3 to 6/i);
+      expect(step.box).toEqual({ x: 0, y: 0, w: 1, h: 1 });
+      expect(step.minutes).toBe(15);
     });
 
-    it('passes a valid fixed mission count through to the prompt', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('drops the steps Jev flags', async () => {
+      parse.mockResolvedValue(
+        okResponse([sampleStep, { ...sampleStep, action: 'Put away the dish soap.' }])
+      );
+      systemOne.mockImplementation(jevAnswers({ s1__not_mess: { noul: 0.9 } }));
 
-      await worker.fetch(missionsRequest({ missionCount: 2 }), ENV);
+      const body = await analyze();
 
-      const prompt = parse.mock.calls[0][0].messages[0].content[1].text;
-      expect(prompt).toMatch(/up to 2 cleaning missions/i);
+      expect(body.steps.map((s) => s.action)).toEqual([sampleStep.action]);
     });
 
-    it('accepts a numeric string mission count', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('asks for another photo, not "tidy", when nothing survives the filter', async () => {
+      parse.mockResolvedValue(okResponse([sampleStep]));
+      systemOne.mockImplementation(jevAnswers({ s0__unsafe: { noul: 0.99 } }));
 
-      await worker.fetch(missionsRequest({ missionCount: '6' }), ENV);
+      const body = await analyze();
 
-      const prompt = parse.mock.calls[0][0].messages[0].content[1].text;
-      expect(prompt).toMatch(/up to 6 cleaning missions/i);
+      expect(body.status).toBe('retake');
+      expect(body.note).toMatch(/closer photo/);
+      expect(body.steps).toEqual([]);
     });
 
-    it('falls back to auto for an out-of-range or malformed mission count', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('still returns steps, marked unfiltered, when Jev fails or has no key', async () => {
+      parse.mockResolvedValue(okResponse([sampleStep]));
+      systemOne.mockRejectedValue(new Error('down'));
 
-      for (const bad of [0, 9, -1, 'banana', 2.5]) {
-        parse.mockClear();
-        quotaObjects.clear();
-        await worker.fetch(missionsRequest({ missionCount: bad }), ENV);
-        const prompt = parse.mock.calls[0][0].messages[0].content[1].text;
-        expect(prompt).toMatch(/roughly 3 to 6/i);
+      const failed = await analyze();
+      const noKey = await analyze(ENV);
+
+      for (const body of [failed, noKey]) {
+        expect(body.status).toBe('ok');
+        expect(body.filtered).toBe(false);
+        expect(body.steps).toHaveLength(1);
       }
     });
 
-    it('carries the shared guardrails in every persona system prompt', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it.each(['retake', 'tidy'])('passes a %s through without asking Jev', async (status) => {
+      parse.mockResolvedValue(okResponse([], status, 'A note.'));
 
-      await worker.fetch(missionsRequest({ personaId: 'roastMaster' }), ENV);
+      const body = await analyze();
 
-      const { system, max_tokens } = parse.mock.calls[0][0];
-      expect(system).toMatch(/Roast the mess, never the person/);
-      expect(system).toMatch(/Never shame them for the mess existing/);
-      // Bounded so a runaway generation fails fast instead of spinning for minutes.
-      expect(max_tokens).toBeLessThanOrEqual(8000);
+      expect(body).toEqual({ status, note: 'A note.', steps: [] });
+      expect(systemOne).not.toHaveBeenCalled();
     });
 
-    it('falls back to the default persona for an unknown id', async () => {
-      parse.mockResolvedValue(okResponse([sampleMission]));
+    it('rejects a request without the photo size, before calling Claude', async () => {
+      const res = await worker.fetch(missionsRequest({ width: undefined }), ENV);
 
-      await worker.fetch(missionsRequest({ personaId: 'nonexistent' }), ENV);
-
-      expect(parse.mock.calls[0][0].system).toMatch(/ADHD-friendly/i);
+      expect(res.status).toBe(400);
+      expect(parse).not.toHaveBeenCalled();
     });
   });
 
