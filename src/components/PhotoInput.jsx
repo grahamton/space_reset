@@ -34,7 +34,7 @@ const PhotoInput = ({ onPhoto, label = 'Take a photo' }) => {
 
   return (
     <div className="flex flex-col gap-3">
-      <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-lg bg-neutral-900 text-lg font-semibold text-white focus-within:outline focus-within:outline-2 focus-within:outline-offset-2">
+      <label className="flex min-h-14 cursor-pointer items-center justify-center rounded-full bg-white text-lg font-semibold text-black focus-within:outline focus-within:outline-2 focus-within:outline-offset-2">
         {label}
         <input
           ref={cameraRef}
@@ -45,7 +45,7 @@ const PhotoInput = ({ onPhoto, label = 'Take a photo' }) => {
           onChange={(e) => take(e.target)}
         />
       </label>
-      <label className="flex min-h-11 cursor-pointer items-center justify-center text-neutral-600 underline focus-within:outline focus-within:outline-2">
+      <label className="flex min-h-11 cursor-pointer items-center justify-center text-neutral-400 underline focus-within:outline focus-within:outline-2">
         Choose a saved photo
         <input
           ref={libraryRef}
