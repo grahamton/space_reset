@@ -107,6 +107,8 @@ export const buildJudgeRequest = ({ scene, steps }) => {
 };
 
 const MOVE_VERBS = /^(move|put|carry|take|bring|set|place|relocate|return|gather)\b/i;
+// "Put the pots in the sink and wash them" stays put, but isn't pointless.
+const WORK_VERBS = /\b(wash|rinse|scrub|wipe|clean|empty|pour|drain|dry|fold|stack|sort|hang|toss|throw)\b/i;
 const normalizePlace = (place = '') =>
   place
     .toLowerCase()
@@ -114,9 +116,10 @@ const normalizePlace = (place = '') =>
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 
-/** A "move it" step whose destination is where the thing already is. */
+/** A step that only moves something to where it already is. */
 export const goesNowhere = ({ action = '', where_now, where_to }) =>
   MOVE_VERBS.test(action.trim()) &&
+  !WORK_VERBS.test(action) &&
   normalizePlace(where_now) !== '' &&
   normalizePlace(where_now) === normalizePlace(where_to);
 

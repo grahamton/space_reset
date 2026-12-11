@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useSession } from './useSession.js';
 import PhotoInput from './components/PhotoInput.jsx';
 import MarkedPhoto from './components/MarkedPhoto.jsx';
@@ -5,7 +6,17 @@ import StepPanel from './components/StepPanel.jsx';
 import Finished from './components/Finished.jsx';
 
 const App = () => {
-  const { phase, session, pending, message, start, reset, done, skip } = useSession();
+  const { phase, session, pending, message, start, reset, startTimer, done, skip } = useSession();
+  // False on first display and after a reload, so focus isn't grabbed then.
+  const [moved, setMoved] = useState(false);
+  const move = (action) => () => {
+    setMoved(true);
+    action();
+  };
+  const restart = () => {
+    setMoved(false);
+    reset();
+  };
 
   const current = phase === 'active' && session.steps.find((s) => s.id === session.queue[0]);
 
@@ -14,7 +25,7 @@ const App = () => {
       <header className="flex h-14 items-center justify-between">
         <h1 className="text-base font-semibold">Space Reset</h1>
         {phase !== 'idle' && (
-          <button onClick={reset} className="min-h-11 px-2 text-sm text-neutral-600 underline">
+          <button onClick={restart} className="min-h-11 px-2 text-sm text-neutral-600 underline">
             {phase === 'analyzing' ? 'Cancel' : 'Start over'}
           </button>
         )}
@@ -55,13 +66,16 @@ const App = () => {
               step={current}
               number={session.done.length + 1}
               total={session.steps.length}
-              onDone={done}
-              onSkip={skip}
+              endsAt={session.timer?.stepId === current.id ? session.timer.endsAt : null}
+              focusOnMount={moved}
+              onStartTimer={(endsAt) => startTimer(current.id, endsAt)}
+              onDone={move(done)}
+              onSkip={move(skip)}
             />
           </div>
         )}
 
-        {phase === 'complete' && <Finished session={session} onRestart={reset} />}
+        {phase === 'complete' && <Finished session={session} onRestart={restart} />}
       </main>
     </div>
   );

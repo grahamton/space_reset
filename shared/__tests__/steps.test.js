@@ -39,6 +39,11 @@ describe('goesNowhere', () => {
     ).toBe(true);
   });
 
+  it('allows a move that also does some work', () => {
+    const inSink = { where_now: 'in the sink', where_to: 'in the sink' };
+    expect(goesNowhere(step('Put the pots in the sink and wash them.', inSink))).toBe(false);
+  });
+
   it('allows washing something and leaving it in place', () => {
     expect(
       goesNowhere(step('Wash the pots.', { where_now: 'in the sink', where_to: 'in the sink' }))

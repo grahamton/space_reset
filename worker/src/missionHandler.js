@@ -305,8 +305,10 @@ export default {
 
       return json(
         {
-          status: steps.length > 0 ? 'ok' : 'tidy',
-          note: steps.length > 0 ? '' : 'Nothing here needs doing right now.',
+          // Nothing surviving the filter says the proposals were poor, not that
+          // the room is tidy, so ask for another photo.
+          status: steps.length > 0 ? 'ok' : 'retake',
+          note: steps.length > 0 ? '' : "Couldn't find a good step in that one. Try a closer photo.",
           steps,
           filtered: answers !== null
         },

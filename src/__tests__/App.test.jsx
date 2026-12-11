@@ -61,6 +61,30 @@ describe('App', () => {
     expect(screen.getByText('Stopping here is fine.')).toBeInTheDocument();
   });
 
+  it('moves focus to the next instruction after Done and Skip, but not at first', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await takePhoto(user);
+    expect(await screen.findByText('Wash the knife.')).not.toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Skip' }));
+    expect(screen.getByText('Throw away the towel.')).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Wash the knife.')).toHaveFocus();
+  });
+
+  it('keeps a running timer across a reload', async () => {
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await takePhoto(user);
+    await user.click(await screen.findByRole('button', { name: 'Start a 2-minute timer' }));
+    first.unmount();
+
+    render(<App />);
+
+    expect(screen.getByRole('timer')).toHaveTextContent(/^(2:00|1:5\d)$/);
+  });
+
   it('picks up where it left off after a reload', async () => {
     const user = userEvent.setup();
     const first = render(<App />);

@@ -312,13 +312,14 @@ describe('mission worker', () => {
       expect(body.steps.map((s) => s.action)).toEqual([sampleStep.action]);
     });
 
-    it('says tidy when nothing survives the filter', async () => {
+    it('asks for another photo, not "tidy", when nothing survives the filter', async () => {
       parse.mockResolvedValue(okResponse([sampleStep]));
       systemOne.mockImplementation(jevAnswers({ s0__unsafe: { noul: 0.99 } }));
 
       const body = await analyze();
 
-      expect(body.status).toBe('tidy');
+      expect(body.status).toBe('retake');
+      expect(body.note).toMatch(/closer photo/);
       expect(body.steps).toEqual([]);
     });
 

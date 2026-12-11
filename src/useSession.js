@@ -14,13 +14,15 @@ export const finishStep = (session) => ({
   ...session,
   queue: session.queue.slice(1),
   done: [...session.done, session.queue[0]],
-  skips: 0
+  skips: 0,
+  timer: null
 });
 
 export const skipStep = (session) => ({
   ...session,
   queue: [...session.queue.slice(1), session.queue[0]],
-  skips: session.skips + 1
+  skips: session.skips + 1,
+  timer: null
 });
 
 export const isOver = (session) =>
@@ -84,6 +86,8 @@ export const useSession = () => {
     message,
     start,
     reset,
+    // Kept with the session, so a reload doesn't lose a running timer.
+    startTimer: (stepId, endsAt) => setSession((s) => ({ ...s, timer: { stepId, endsAt } })),
     done: () => setSession(finishStep),
     skip: () => setSession(skipStep)
   };

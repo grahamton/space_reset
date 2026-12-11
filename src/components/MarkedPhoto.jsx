@@ -1,5 +1,5 @@
-// An ellipse has to be bigger than the box it surrounds, or it clips the corners.
-const PADDING = 1.25;
+// The smallest ellipse that takes in a box's corners is sqrt(2) times its size.
+const PADDING = Math.SQRT2;
 const MIN_SIZE = 0.08;
 
 const circleStyle = ({ x, y, w, h }) => {
