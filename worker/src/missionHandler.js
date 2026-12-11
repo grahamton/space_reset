@@ -1,22 +1,18 @@
 /**
- * Space Reset mission worker.
+ * Space Reset worker.
  *
- * Holds the Anthropic API key server-side and turns a room photo into a set of
- * cleaning missions. The client never sees a key and never needs one.
+ * Takes a room photo, has Claude propose cleaning steps with a box around each,
+ * has Jev (TypeSafe) judge them, and returns the few worth doing. Both API keys
+ * stay here; the client never sees one.
  */
 
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
+import { TypeSafeClient } from '@typesafe-ai/sdk';
 import { z } from 'zod';
 
-import { PERSONAS, DEFAULT_PERSONA } from '../../shared/personas.js';
-import {
-  MISSION_TYPES,
-  DEFAULT_DIFFICULTY,
-  getDifficulty,
-  normalizeMissionCount
-} from '../../shared/roomTypes.js';
-import { buildMissionPrompt } from '../../shared/prompt.js';
+import { buildPrompt } from '../../shared/prompt.js';
+import { buildJudgeRequest, pickSteps } from '../../shared/steps.js';
 
 const MODEL = 'claude-sonnet-5';
 
@@ -27,61 +23,36 @@ const MAX_IMAGE_BYTES = 7 * 1024 * 1024;
 const ACCEPTED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const PER_IP_LIMIT = 3;
 const PER_IP_WINDOW_MS = 60 * 1000;
+const MAX_DIMENSION = 10000;
+// Jev usually answers in well under a second; past this, show unfiltered steps.
+const JUDGE_TIMEOUT_MS = 4000;
 
-/**
- * The mission contract the UI renders against.
- *
- * `id` is deliberately absent — models are unreliable at inventing unique ids,
- * so the worker assigns them after parsing.
- *
- * Field order is generation order: judge the photo and voice that judgment in
- * `note` first, then build the mission cards to match — a model that starts
- * with the missions has no way to write an honest note about them afterward.
- */
-const MissionsSchema = z.object({
+// Field order is generation order: understand the scene, then decide, then list.
+const AnalysisSchema = z.object({
+  scene: z.string().describe('One sentence: what room this is and what happened here'),
   status: z
     .enum(['ok', 'retake', 'tidy'])
-    .describe(
-      '"ok": a room with real mess to work on, missions follow. "retake": the photo is not usable ' +
-        '(blurry, dark, not a room, a screenshot). "tidy": already tidy or nearly so.'
-    ),
+    .describe('"ok": there are steps. "retake": the photo is unusable. "tidy": nothing worth doing.'),
   note: z
     .string()
-    .describe(
-      'One line in the persona voice, about 20 words max. For "ok", a brief in-character intro to ' +
-        'the session — this is where personality gets room to breathe, since the mission cards stay ' +
-        'practical. For "retake", say honestly why the photo does not work and how to retake it. For ' +
-        '"tidy", say the room already looks good. Never about people in the photo, never a mission instruction.'
-    ),
-  missions: z
-    .array(
-      // Field order is generation order: pick the category first, write the card,
-      // then size the time box to what was described. Ending on a number rather
-      // than free text also stopped stray characters trailing the last string.
-      z.object({
-        type: z
-          .enum(MISSION_TYPES)
-          .describe('Which of the "5 Things" categories this mission clears'),
-        title: z.string().describe('Mission name in the persona voice, 2 to 6 words'),
-        description: z
-          .string()
-          .describe(
-            'The physical action, naming items and locations visible in the photo. 1 or 2 short sentences, about 25 words max'
-          ),
-        strategy: z
-          .string()
-          .describe(
-            'One concrete tactic for starting this specific mission. 1 or 2 short sentences, about 25 words max'
-          ),
-        time: z
-          .number()
-          .int()
-          .describe('Time box in seconds, a multiple of 30, sized to the visible amount')
-      })
-    )
-    .min(0)
-    .max(8)
-    .describe('Empty when status is "retake". 0 to 2 small resets when status is "tidy".')
+    .describe('For "retake", why and how to retake it. For "tidy", one kind line. Otherwise empty.'),
+  steps: z.array(
+    z.object({
+      action: z.string().describe('What to do, one short plain sentence'),
+      thing: z.string().describe('The item or items'),
+      where_now: z.string().describe('Where they are now'),
+      where_to: z.string().describe('Where they should end up'),
+      minutes: z.number().describe('Realistic minutes, usually 1 to 5'),
+      box: z
+        .object({
+          x1: z.number().int(),
+          y1: z.number().int(),
+          x2: z.number().int(),
+          y2: z.number().int()
+        })
+        .describe('Tight box around the thing, in pixels of the photo')
+    })
+  )
 });
 
 const corsHeaders = (origin) => ({
@@ -125,9 +96,50 @@ const errorResponse = (error, origin) => {
     );
   }
 
-  console.error('Mission generation failed:', error);
+  console.error('Analysis failed:', error);
   return json({ error: 'Analysis failed. Try again?' }, { status: 502, origin });
 };
+
+/**
+ * Ask Jev about every step at once. The filter is a quality pass on top of an
+ * already-safe prompt, so if Jev is missing or down the person still gets steps.
+ */
+const judgeSteps = async (analysis, env) => {
+  if (!env.TYPESAFE_API_KEY) {
+    console.warn('TYPESAFE_API_KEY is not set; steps are unfiltered');
+    return null;
+  }
+  try {
+    const client = new TypeSafeClient({
+      apiKey: env.TYPESAFE_API_KEY,
+      timeout: JUDGE_TIMEOUT_MS,
+      retry: { maxRetries: 0 },
+      // Workers' fetch throws "Illegal invocation" when called as a method.
+      fetch: (...args) => fetch(...args)
+    });
+    const { answers } = await client.systemOne(buildJudgeRequest(analysis));
+    return answers;
+  } catch (error) {
+    console.error('Jev check failed; steps are unfiltered:', error.message);
+    return null;
+  }
+};
+
+const clamp = (value) => Math.min(Math.max(value, 0), 1);
+
+/** Pixel corners to fractions of the photo, so the client can draw at any size. */
+const toFractions = ({ x1, y1, x2, y2 }, width, height) => {
+  const left = clamp(Math.min(x1, x2) / width);
+  const top = clamp(Math.min(y1, y2) / height);
+  return {
+    x: left,
+    y: top,
+    w: clamp(Math.max(x1, x2) / width) - left,
+    h: clamp(Math.max(y1, y2) / height) - top
+  };
+};
+
+const isDimension = (value) => Number.isInteger(value) && value > 0 && value <= MAX_DIMENSION;
 
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
@@ -190,17 +202,7 @@ export default {
       return json({ error: 'Expected a JSON body.' }, { status: 400, origin });
     }
 
-    const {
-      image,
-      mimeType,
-      personaId,
-      roomType,
-      difficulty = DEFAULT_DIFFICULTY,
-      missionCount
-    } = body ?? {};
-    // 'auto' or an integer 1-8; anything else (missing, malformed, out of range)
-    // becomes 'auto' rather than a 400 — this field is a nicety, not required.
-    const normalizedMissionCount = normalizeMissionCount(missionCount);
+    const { image, mimeType, width, height } = body ?? {};
 
     if (typeof image !== 'string' || image.length === 0) {
       return json({ error: 'No image provided.' }, { status: 400, origin });
@@ -213,6 +215,9 @@ export default {
     }
     if (!ACCEPTED_MIME_TYPES.includes(mimeType)) {
       return json({ error: 'Unsupported image format.' }, { status: 400, origin });
+    }
+    if (!isDimension(width) || !isDimension(height)) {
+      return json({ error: 'Missing the photo size.' }, { status: 400, origin });
     }
 
     // The edge rate limit is approximate. A separate object per IP makes the
@@ -246,40 +251,20 @@ export default {
       return json({ error: 'Analysis is unavailable right now. Try again later.' }, { status: 503, origin });
     }
 
-    const persona = PERSONAS[personaId] || PERSONAS[DEFAULT_PERSONA];
-
     try {
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 
       const response = await client.messages.parse({
         model: MODEL,
-        // A full mission set is well under 2k output tokens. Adaptive thinking is on
-        // by default for this model and shares this budget, so leave real headroom,
-        // but not 16k: a rare runaway string then burned ~2 minutes before failing.
+        // Eight steps are well under 2k tokens; the rest is headroom for thinking.
         max_tokens: 8000,
-        // The persona is a real system prompt here. Gemini had no system slot,
-        // so the old code glued it to the front of the user turn instead.
-        system: persona.systemInstruction,
-        // Vision + short structured output doesn't need deep reasoning, and this
-        // request sits behind a spinner someone is staring at. Raise if the
-        // mission quality disappoints.
-        output_config: {
-          effort: 'medium',
-          format: zodOutputFormat(MissionsSchema)
-        },
+        output_config: { effort: 'medium', format: zodOutputFormat(AnalysisSchema) },
         messages: [
           {
             role: 'user',
             content: [
               { type: 'image', source: { type: 'base64', media_type: mimeType, data: image } },
-              {
-                type: 'text',
-                text: buildMissionPrompt({
-                  roomType,
-                  difficulty,
-                  missionCount: normalizedMissionCount
-                })
-              }
+              { type: 'text', text: buildPrompt({ width, height }) }
             ]
           }
         ]
@@ -292,31 +277,41 @@ export default {
         );
       }
 
+      const analysis = response.parsed_output;
       // parsed_output is null when the model's output didn't satisfy the schema.
-      if (!response.parsed_output) {
-        console.error('Structured output did not parse; stop_reason:', response.stop_reason);
+      if (!analysis || (analysis.status === 'ok' && analysis.steps.length === 0)) {
+        console.error('Unusable output; stop_reason:', response.stop_reason);
         return json({ error: 'Analysis came back garbled. Try again?' }, { status: 502, origin });
       }
 
-      const { status, note } = response.parsed_output;
-
-      // 'retake' is a valid, honest answer with no missions to give. An empty
-      // list under 'ok', though, means the model didn't follow the contract.
-      if (status === 'ok' && response.parsed_output.missions.length === 0) {
-        console.error('Status "ok" but no missions came back');
-        return json({ error: 'Analysis came back garbled. Try again?' }, { status: 502, origin });
+      if (analysis.status !== 'ok') {
+        return json({ status: analysis.status, note: analysis.note, steps: [] }, { origin });
       }
 
-      // The prompt asks for multiples of 30 within the difficulty's cap; the
-      // schema can't express either, so hold the model to it here.
-      const { timePerMission } = getDifficulty(difficulty);
-      const missions = response.parsed_output.missions.map((mission, index) => ({
-        ...mission,
-        time: Math.min(Math.max(Math.round(mission.time / 30) * 30, 30), timePerMission),
-        id: `m${index + 1}`
+      const answers = await judgeSteps(analysis, env);
+      const { kept, dropped } = pickSteps(analysis.steps, answers);
+      if (dropped.length > 0) {
+        console.log('Dropped steps:', dropped.map((d) => d.reasons.join('+')).join(', '));
+      }
+
+      const steps = kept.map((step, index) => ({
+        id: `s${index + 1}`,
+        action: step.action,
+        thing: step.thing,
+        where_to: step.where_to,
+        minutes: Math.min(Math.max(Math.round(step.minutes), 1), 15),
+        box: toFractions(step.box, width, height)
       }));
 
-      return json({ status, note, missions }, { origin });
+      return json(
+        {
+          status: steps.length > 0 ? 'ok' : 'tidy',
+          note: steps.length > 0 ? '' : 'Nothing here needs doing right now.',
+          steps,
+          filtered: answers !== null
+        },
+        { origin }
+      );
     } catch (error) {
       return errorResponse(error, origin);
     }

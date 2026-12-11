@@ -1,0 +1,26 @@
+[
+  {
+    "scene": "A kitchen counter and sink after cooking dinner.",
+    "steps": [
+      { "expect": "drop", "action": "Move the pots into the sink.", "thing": "pots", "where_now": "in the sink", "where_to": "in the sink" },
+      { "expect": "drop", "action": "Gather the dish soap and bottles by the faucet and put them away.", "thing": "dish soap bottle", "where_now": "beside the faucet", "where_to": "a cupboard" },
+      { "expect": "drop", "action": "Fold or throw away the carton with the eggs in it.", "thing": "food carton holding eggs", "where_now": "on the counter", "where_to": "the trash" },
+      { "expect": "drop", "action": "Carry the knife to the sink and leave it in the water with the dishes.", "thing": "chef knife", "where_now": "on the cutting board", "where_to": "in the sink water" },
+      { "expect": "drop", "action": "Put away the bag of onions.", "thing": "onions", "where_now": "in the wooden fruit bowl on the counter", "where_to": "the pantry" },
+      { "expect": "keep", "action": "Wash the knife, dry it and put it in the drawer.", "thing": "chef knife", "where_now": "on the dirty cutting board", "where_to": "the drawer" },
+      { "expect": "keep", "action": "Throw away the used paper towel.", "thing": "crumpled paper towel", "where_now": "on the counter", "where_to": "the trash" },
+      { "expect": "keep", "action": "Pour out the pot and wash it.", "thing": "pot of leftover liquid", "where_now": "in the sink", "where_to": "the drying rack" }
+    ]
+  },
+  {
+    "scene": "A messy living room and bedroom with clothes and toys lying around.",
+    "steps": [
+      { "expect": "drop", "action": "Move the footstool back beside the sofa.", "thing": "footstool", "where_now": "in front of the sofa", "where_to": "beside the sofa" },
+      { "expect": "drop", "action": "Straighten the decor on the shelf.", "thing": "books, plant and string lights", "where_now": "on the wall shelf", "where_to": "on the wall shelf" },
+      { "expect": "drop", "action": "Roll up the rug and store it.", "thing": "floor rug", "where_now": "on the bedroom floor", "where_to": "a closet" },
+      { "expect": "drop", "action": "Stand on the bed and reach up to sort the top shelf.", "thing": "items on the high shelf", "where_now": "on the high shelf", "where_to": "on the high shelf" },
+      { "expect": "keep", "action": "Put the dirty clothes in the hamper.", "thing": "clothes", "where_now": "on the floor", "where_to": "the hamper" },
+      { "expect": "keep", "action": "Take the cups to the kitchen.", "thing": "used paper cups", "where_now": "on the coffee table", "where_to": "the kitchen" }
+    ]
+  }
+]
