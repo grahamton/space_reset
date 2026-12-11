@@ -5,6 +5,7 @@
  */
 const PIN_MARGIN = 36;
 const PIN_GAP = 50;
+const PIN_EDGE = 26; // a pin's radius, plus a little
 const MIN_RING = 70;
 const MAX_ZOOM = 1.8; // times the scale that fills the screen
 
@@ -70,14 +71,18 @@ export const ringFor = (photo, box, k) => {
   };
 };
 
-/** Screen positions for the numbered pins, nudged apart so each can be tapped. */
-export const placePins = (photo, boxes, view, screenWidth) => {
+/**
+ * Screen positions for the numbered pins, nudged apart so each can be tapped,
+ * and kept out from under the panels at the top and bottom.
+ */
+export const placePins = (photo, boxes, view, screen, insets) => {
   const pins = boxes.map((box) => ({
     x: view.x + (box.x + box.w / 2) * photo.width * view.k,
     y: view.y + (box.y + box.h / 2) * photo.height * view.k
   }));
 
-  for (let pass = 0; pass < 20; pass += 1) {
+  // A stack pinned against an edge spreads one way only, so it takes more passes.
+  for (let pass = 0; pass < 60; pass += 1) {
     for (let i = 0; i < pins.length; i += 1) {
       for (let j = i + 1; j < pins.length; j += 1) {
         const dx = pins[j].x - pins[i].x;
@@ -93,7 +98,8 @@ export const placePins = (photo, boxes, view, screenWidth) => {
       }
     }
     pins.forEach((pin) => {
-      pin.x = clamp(pin.x, 26, screenWidth - 26);
+      pin.x = clamp(pin.x, PIN_EDGE, screen.width - PIN_EDGE);
+      pin.y = clamp(pin.y, insets.top + PIN_EDGE, screen.height - insets.bottom - PIN_EDGE);
     });
   }
   return pins;

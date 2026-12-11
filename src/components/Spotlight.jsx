@@ -69,7 +69,7 @@ const Spotlight = ({
   const view = current
     ? closeView(photo, current.box, screen, insets)
     : roomView(photo, boxes, screen, insets);
-  const pins = current ? [] : placePins(photo, boxes, view, screen.width);
+  const pins = current ? [] : placePins(photo, boxes, view, screen, insets);
   // In the room view the circle opens out past the photo, so nothing is dimmed.
   const ring = current
     ? { ...ringFor(photo, current.box, view.k), borderWidth: 3 / view.k }

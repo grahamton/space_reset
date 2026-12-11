@@ -29,8 +29,24 @@ describe('camera', () => {
 
   it('nudges overlapping pins far enough apart to tap', () => {
     const view = roomView(photo, [box(0.5, 0.5)], screen, insets);
-    const [a, b] = placePins(photo, [box(0.5, 0.5), box(0.5, 0.5)], view, screen.width);
+    const [a, b] = placePins(photo, [box(0.5, 0.5), box(0.5, 0.5)], view, screen, insets);
 
     expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(44);
+  });
+
+  it('keeps a cluster of pins out from under the bottom panel', () => {
+    const portrait = { width: 1200, height: 1600 };
+    const panels = { top: 140, bottom: 150 };
+    const boxes = [0.82, 0.85, 0.88, 0.91, 0.94].map((y) => ({ x: 0.48, y, w: 0.04, h: 0.04 }));
+    const view = roomView(portrait, boxes, screen, panels);
+    const pins = placePins(portrait, boxes, view, screen, panels);
+
+    pins.forEach((pin, i) => {
+      expect(pin.y).toBeGreaterThanOrEqual(panels.top + 22);
+      expect(pin.y).toBeLessThanOrEqual(screen.height - panels.bottom - 22);
+      for (const other of pins.slice(i + 1)) {
+        expect(Math.hypot(pin.x - other.x, pin.y - other.y)).toBeGreaterThanOrEqual(44);
+      }
+    });
   });
 });
