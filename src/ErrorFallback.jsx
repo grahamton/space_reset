@@ -21,11 +21,11 @@ class ErrorFallback extends React.Component {
         <h1 className="text-2xl font-semibold">Something broke on our end</h1>
         <p>It's not you. Reload to pick up where you left off.</p>
         {import.meta.env.DEV && (
-          <p className="max-w-md text-sm text-red-700">{this.state.error.toString()}</p>
+          <p className="max-w-md text-sm text-red-300">{this.state.error.toString()}</p>
         )}
         <button
           onClick={() => window.location.reload()}
-          className="min-h-11 rounded-lg bg-neutral-900 px-6 font-semibold text-white"
+          className="min-h-11 rounded-full bg-white px-6 font-semibold text-black"
         >
           Reload
         </button>

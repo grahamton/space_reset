@@ -3,7 +3,8 @@
 @tailwind utilities;
 
 body {
-  @apply antialiased text-neutral-900 bg-white;
+  @apply antialiased text-white bg-black;
+  color-scheme: dark;
   /* Prevent pull-to-refresh on mobile to feel more like an app */
   overscroll-behavior-y: none;
 }
@@ -14,11 +15,23 @@ body {
   outline-offset: 2px;
 }
 
+/* The room view's pins appear once the camera has nearly pulled back. */
+.pin-in {
+  animation: pin-in 300ms ease-out 500ms both;
+}
+
+@keyframes pin-in {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
