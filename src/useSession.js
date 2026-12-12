@@ -1,6 +1,9 @@
 /**
  * The whole flow: idle -> analyzing -> active -> complete.
  *
+ * Active starts `inRoom`, looking at everything. Picking a step brings it to the
+ * front of the queue and zooms in; Done and Skip carry on to the next one.
+ *
  * `queue` holds the ids still to do, current step first. Done removes it, skip
  * sends it to the back. Skipping every remaining step ends the session, so the
  * last one can't be deferred forever.
@@ -23,6 +26,13 @@ export const skipStep = (session) => ({
   queue: [...session.queue.slice(1), session.queue[0]],
   skips: session.skips + 1,
   timer: null
+});
+
+export const pickStep = (session, id) => ({
+  ...session,
+  queue: [id, ...session.queue.filter((other) => other !== id)],
+  skips: 0,
+  inRoom: false
 });
 
 export const isOver = (session) =>
@@ -58,7 +68,8 @@ export const useSession = () => {
           steps: result.steps,
           queue: result.steps.map((step) => step.id),
           done: [],
-          skips: 0
+          skips: 0,
+          inRoom: true
         });
       }
     } catch (error) {
@@ -88,6 +99,8 @@ export const useSession = () => {
     reset,
     // Kept with the session, so a reload doesn't lose a running timer.
     startTimer: (stepId, endsAt) => setSession((s) => ({ ...s, timer: { stepId, endsAt } })),
+    pick: (id) => setSession((s) => pickStep(s, id)),
+    showRoom: () => setSession((s) => ({ ...s, inRoom: true })),
     done: () => setSession(finishStep),
     skip: () => setSession(skipStep)
   };
