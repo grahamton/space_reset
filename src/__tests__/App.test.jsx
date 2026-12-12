@@ -25,6 +25,14 @@ const takePhoto = async (user) =>
     new File(['x'], 'room.jpg', { type: 'image/jpeg' })
   );
 
+const button = (name) => screen.getByRole('button', { name });
+
+// Photo, then past the whole-room view into the first step.
+const startCleaning = async (user) => {
+  await takePhoto(user);
+  await user.click(await screen.findByRole('button', { name: 'Just give me the easiest' }));
+};
+
 describe('App', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -33,12 +41,27 @@ describe('App', () => {
     analyzePhoto.mockResolvedValue({ status: 'ok', note: '', steps });
   });
 
+  it('opens on the whole room, and goes to whichever pin is tapped', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await takePhoto(user);
+
+    expect(await screen.findByRole('heading', { name: 'Two things to do.' })).not.toHaveFocus();
+    await user.click(button('2. thing'));
+    expect(screen.getByText('Throw away the towel.')).toHaveFocus();
+
+    await user.click(button('Done'));
+    await user.click(button('Whole room'));
+    expect(screen.getByRole('heading', { name: 'One thing left.' })).toHaveFocus();
+    expect(button('Done: thing')).toBeDisabled();
+  });
+
   it('circles one step at a time and finishes', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await takePhoto(user);
-    expect(await screen.findByText('Wash the knife.')).toBeInTheDocument();
+    await startCleaning(user);
+    expect(screen.getByText('Wash the knife.')).toBeInTheDocument();
     expect(screen.getByLabelText('Circled in the photo: thing')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Done' }));
@@ -51,8 +74,7 @@ describe('App', () => {
   it('sends a skipped step to the back, and ends once everything left is skipped', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await takePhoto(user);
-    await screen.findByText('Wash the knife.');
+    await startCleaning(user);
 
     await user.click(screen.getByRole('button', { name: 'Skip' }));
     expect(screen.getByText('Throw away the towel.')).toBeInTheDocument();
@@ -61,11 +83,10 @@ describe('App', () => {
     expect(screen.getByText('Stopping here is fine.')).toBeInTheDocument();
   });
 
-  it('moves focus to the next instruction after Done and Skip, but not at first', async () => {
+  it('moves focus to the next instruction after Done and Skip', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await takePhoto(user);
-    expect(await screen.findByText('Wash the knife.')).not.toHaveFocus();
+    await startCleaning(user);
 
     await user.click(screen.getByRole('button', { name: 'Skip' }));
     expect(screen.getByText('Throw away the towel.')).toHaveFocus();
@@ -76,8 +97,8 @@ describe('App', () => {
   it('keeps a running timer across a reload', async () => {
     const user = userEvent.setup();
     const first = render(<App />);
-    await takePhoto(user);
-    await user.click(await screen.findByRole('button', { name: 'Start a 2-minute timer' }));
+    await startCleaning(user);
+    await user.click(button('Start a 2-minute timer'));
     first.unmount();
 
     render(<App />);
@@ -88,8 +109,7 @@ describe('App', () => {
   it('picks up where it left off after a reload', async () => {
     const user = userEvent.setup();
     const first = render(<App />);
-    await takePhoto(user);
-    await screen.findByText('Wash the knife.');
+    await startCleaning(user);
     await user.click(screen.getByRole('button', { name: 'Done' }));
     first.unmount();
 
