@@ -2,5 +2,6 @@
 # Production uses: wrangler secret put ANTHROPIC_API_KEY
 ANTHROPIC_API_KEY=sk-ant-...
 
-# Only needed by `npm run copy-check` (scripts/copy-check.js), not by the worker.
+# Jev (TypeSafe) filters the steps. Without it the app still works, unfiltered.
+# Production uses: wrangler secret put TYPESAFE_API_KEY
 TYPESAFE_API_KEY=

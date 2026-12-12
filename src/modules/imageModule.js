@@ -1,40 +1,28 @@
 /**
- * imageModule - Shrinks a photo to what Claude can use before it's uploaded.
- *
- * Phone cameras shoot well past Claude's vision limit (2576px on the long edge,
- * about 3.75 megapixels); the API would downscale anything larger anyway. Doing
- * it here means any camera photo works, and the upload is a few hundred KB
- * instead of several MB.
+ * Turns a camera photo into the one image the app uses: upright, at most
+ * MAX_EDGE on its long side, as a JPEG data URL. The same pixels are sent to
+ * Claude and shown on screen, so the boxes Claude returns line up. It's also
+ * small enough to keep in localStorage if the page reloads mid-clean.
  */
 
-export const MAX_EDGE = 2576;
-export const MAX_PIXELS = 3_750_000;
-const JPEG_QUALITY = 0.85;
+export const MAX_EDGE = 1600;
+const JPEG_QUALITY = 0.82;
 
-// What the worker accepts; anything else is re-encoded as JPEG.
-const PASSTHROUGH_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-// Under this, a photo already inside the pixel limits is sent untouched.
-const PASSTHROUGH_MAX_BYTES = 3 * 1024 * 1024;
-
-/** The largest size within both limits that keeps the aspect ratio. Never upscales. */
-export const fitWithinLimits = (width, height) => {
-  const scale = Math.min(
-    1,
-    MAX_EDGE / Math.max(width, height),
-    Math.sqrt(MAX_PIXELS / (width * height))
-  );
+/** The largest size within MAX_EDGE that keeps the aspect ratio. Never upscales. */
+export const fitWithin = (width, height, maxEdge = MAX_EDGE) => {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
   return {
-    width: Math.max(1, Math.floor(width * scale)),
-    height: Math.max(1, Math.floor(height * scale))
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale))
   };
 };
 
 /**
- * @param {File} file - An image picked or captured by the user
- * @returns {Promise<File>} The original file if it already fits, otherwise a JPEG within the limits
- * @throws {Error} with a message suitable for display when the image can't be decoded
+ * @param {File} file
+ * @returns {Promise<{dataUrl: string, width: number, height: number}>}
+ * @throws {Error} with a message suitable for display
  */
-export const prepareImageForUpload = async (file) => {
+export const preparePhoto = async (file) => {
   let bitmap;
   try {
     // 'from-image' applies EXIF rotation, so portrait photos stay upright.
@@ -44,24 +32,14 @@ export const prepareImageForUpload = async (file) => {
   }
 
   try {
-    const target = fitWithinLimits(bitmap.width, bitmap.height);
-    const fits = target.width === bitmap.width && target.height === bitmap.height;
-    if (fits && PASSTHROUGH_TYPES.includes(file.type) && file.size <= PASSTHROUGH_MAX_BYTES) {
-      return file;
-    }
-
+    const { width, height } = fitWithin(bitmap.width, bitmap.height);
     const canvas = document.createElement('canvas');
-    canvas.width = target.width;
-    canvas.height = target.height;
+    canvas.width = width;
+    canvas.height = height;
     const context = canvas.getContext('2d');
     context.imageSmoothingQuality = 'high';
-    context.drawImage(bitmap, 0, 0, target.width, target.height);
-
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', JPEG_QUALITY));
-    if (!blob) throw new Error("Couldn't process that photo. Try a different one.");
-
-    const name = file.name.replace(/\.[^.]*$/, '') || 'photo';
-    return new File([blob], `${name}.jpg`, { type: 'image/jpeg' });
+    context.drawImage(bitmap, 0, 0, width, height);
+    return { dataUrl: canvas.toDataURL('image/jpeg', JPEG_QUALITY), width, height };
   } finally {
     bitmap.close?.();
   }
