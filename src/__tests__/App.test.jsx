@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const { preparePhoto, analyzePhoto } = vi.hoisted(() => ({
@@ -8,6 +8,8 @@ const { preparePhoto, analyzePhoto } = vi.hoisted(() => ({
 }));
 vi.mock('../modules/imageModule.js', () => ({ preparePhoto }));
 vi.mock('../modules/visionModule.js', () => ({ analyzePhoto }));
+const { playChime } = vi.hoisted(() => ({ playChime: vi.fn() }));
+vi.mock('../modules/chime.js', () => ({ playChime, primeAudio: vi.fn() }));
 
 import App from '../App.jsx';
 
@@ -104,6 +106,23 @@ describe('App', () => {
     render(<App />);
 
     expect(screen.getByRole('timer')).toHaveTextContent(/^(2:00|1:5\d)$/);
+  });
+
+  it('still chimes when the timer runs out in the whole-room view', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<App />);
+    await startCleaning(user);
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
+    });
+    try {
+      await user.click(button('Start a 2-minute timer'));
+      await user.click(button('Whole room'));
+      act(() => vi.advanceTimersByTime(2 * 60 * 1000));
+      expect(playChime).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('picks up where it left off after a reload', async () => {

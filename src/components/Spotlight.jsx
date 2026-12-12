@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { closeView, placePins, ringFor, roomView } from '../modules/camera.js';
 import StepPanel from './StepPanel.jsx';
+import { playChime } from '../modules/chime.js';
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five'];
 const GLIDE = 'duration-700 ease-in-out';
@@ -59,6 +60,17 @@ const Spotlight = ({
 }) => {
   const { photo, steps, queue, done, inRoom } = session;
   const current = inRoom ? null : steps.find((step) => step.id === queue[0]);
+
+  // The chime is scheduled here, not in StepPanel, so it still sounds after the
+  // person goes back to the whole room. Done and Skip clear the timer.
+  const endsAt = session.timer?.endsAt;
+  useEffect(() => {
+    const wait = endsAt ? endsAt - Date.now() : 0;
+    // No timer, or it ran out while the app was closed: no late chime.
+    if (wait <= 0) return undefined;
+    const chime = setTimeout(playChime, wait);
+    return () => clearTimeout(chime);
+  }, [endsAt]);
 
   const [screenRef, screen] = useSize({ width: 390, height: 780 });
   const [topRef, top] = useSize({ width: 0, height: 110 });

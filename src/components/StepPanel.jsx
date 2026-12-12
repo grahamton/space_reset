@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { playChime, primeAudio } from '../modules/chime.js';
+import { primeAudio } from '../modules/chime.js';
 
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
@@ -17,16 +17,13 @@ const StepPanel = ({ step, number, total, endsAt, focusOnMount, onStartTimer, on
   }, [focusOnMount]);
 
   useEffect(() => {
-    // Nothing to count, or it ran out while the app was closed: no late chime.
+    // Only the countdown lives here; Spotlight plays the chime.
     if (!endsAt || secondsUntil(endsAt) === 0) return undefined;
     // Computed from the end time, so a throttled background tab stays accurate.
     const tick = () => {
       const seconds = secondsUntil(endsAt);
       setLeft(seconds);
-      if (seconds === 0) {
-        clearInterval(timer);
-        playChime();
-      }
+      if (seconds === 0) clearInterval(timer);
     };
     const timer = setInterval(tick, 500);
     return () => clearInterval(timer);
