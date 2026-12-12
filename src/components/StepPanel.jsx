@@ -5,17 +5,8 @@ const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).p
 
 const secondsUntil = (endsAt) => Math.max(0, Math.round((endsAt - Date.now()) / 1000));
 
-/** One step. The parent keys this by step id, so it remounts for each one. */
-const StepPanel = ({
-  step,
-  number,
-  total,
-  endsAt,
-  focusOnMount,
-  onStartTimer,
-  onDone,
-  onSkip
-}) => {
+/** The sheet for one step. The parent keys this by step id, so it remounts for each one. */
+const StepPanel = ({ step, number, total, endsAt, focusOnMount, onStartTimer, onDone, onSkip }) => {
   const [left, setLeft] = useState(() => (endsAt ? secondsUntil(endsAt) : step.minutes * 60));
   const actionRef = useRef(null);
 
@@ -48,36 +39,34 @@ const StepPanel = ({
   };
 
   return (
-    <div className="flex flex-1 flex-col justify-between gap-4">
-      <div className="space-y-2">
-        <p className="text-sm text-neutral-600">
-          Step {number} of {total}
+    <div className="space-y-2 rounded-t-3xl bg-black px-6 pb-6 pt-6">
+      <p className="sr-only">
+        Step {number} of {total}
+      </p>
+      <p ref={actionRef} tabIndex={-1} className="text-2xl font-semibold leading-snug">
+        {step.action}
+      </p>
+      {endsAt ? (
+        <p role="timer" className="flex min-h-11 items-center text-lg tabular-nums">
+          {left > 0 ? clock(left) : "Time's up. Finish when you're ready."}
         </p>
-        <p ref={actionRef} tabIndex={-1} className="text-2xl font-semibold leading-snug">
-          {step.action}
-        </p>
-        {endsAt ? (
-          <p role="timer" className="text-lg tabular-nums">
-            {left > 0 ? clock(left) : "Time's up. Finish when you're ready."}
-          </p>
-        ) : (
-          <button onClick={startTimer} className="min-h-11 text-neutral-600 underline">
-            Start a {step.minutes}-minute timer
-          </button>
-        )}
-      </div>
-      <div className="flex gap-3">
-        <button
-          onClick={onDone}
-          className="min-h-14 flex-[2] rounded-lg bg-neutral-900 text-lg font-semibold text-white"
-        >
-          Done
+      ) : (
+        <button onClick={startTimer} className="min-h-11 text-neutral-400 underline">
+          Start a {step.minutes}-minute timer
         </button>
+      )}
+      <div className="flex gap-3 pt-2">
         <button
           onClick={onSkip}
-          className="min-h-14 flex-1 rounded-lg border-2 border-neutral-300 text-lg"
+          className="min-h-14 w-28 rounded-full border border-neutral-500 text-lg font-semibold"
         >
           Skip
+        </button>
+        <button
+          onClick={onDone}
+          className="min-h-14 flex-1 rounded-full bg-white text-lg font-semibold text-black"
+        >
+          Done
         </button>
       </div>
     </div>
