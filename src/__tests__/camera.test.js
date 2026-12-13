@@ -49,4 +49,20 @@ describe('camera', () => {
       }
     });
   });
+
+  it('spreads pins sideways when a short landscape screen has no room to stack them', () => {
+    const landscape = { width: 780, height: 390 };
+    const panels = { top: 140, bottom: 150 };
+    const boxes = [0.4, 0.45, 0.5, 0.55, 0.6].map((y) => ({ x: 0.48, y, w: 0.04, h: 0.04 }));
+    const view = roomView(photo, boxes, landscape, panels);
+    const pins = placePins(photo, boxes, view, landscape, panels);
+
+    pins.forEach((pin, i) => {
+      expect(pin.x).toBeGreaterThanOrEqual(22);
+      expect(pin.x).toBeLessThanOrEqual(landscape.width - 22);
+      for (const other of pins.slice(i + 1)) {
+        expect(Math.hypot(pin.x - other.x, pin.y - other.y)).toBeGreaterThanOrEqual(44);
+      }
+    });
+  });
 });
