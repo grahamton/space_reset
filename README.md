@@ -18,7 +18,7 @@ No accounts, settings or history. The clean in progress is kept in `localStorage
 src/                 React app (Vite + Tailwind)
   App.jsx            The screens
   useSession.js      idle -> analyzing -> active -> complete
-  components/        MarkedPhoto, StepPanel, PhotoInput, Finished
+  components/        Spotlight, StepPanel, PhotoInput, Finished
   modules/           imageModule, visionModule (transport), storageModule, chime
 shared/
   prompt.js          The one instruction sent to Claude
