@@ -3,6 +3,10 @@ main = "src/index.js"
 compatibility_date = "2026-09-01"
 compatibility_flags = ["nodejs_compat"]
 
+# The public address. workers_dev stays on so the old address keeps working.
+routes = [{ pattern = "space-reset.rainbowfetch.com", custom_domain = true }]
+workers_dev = true
+
 # One Worker serves both the app and the API, so they share an origin: no
 # CORS, no VITE_WORKER_URL, and a single Cloudflare Access application
 # protects everything. `npm run deploy` at the repo root builds ../dist first.
