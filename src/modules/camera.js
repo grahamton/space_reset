@@ -102,5 +102,25 @@ export const placePins = (photo, boxes, view, screen, insets) => {
       pin.y = clamp(pin.y, insets.top + PIN_EDGE, screen.height - insets.bottom - PIN_EDGE);
     });
   }
+
+  // On a short landscape screen the band between the panels can be too thin to
+  // stack pins, and the clamp above undoes every vertical push. Spread any pins
+  // still touching sideways, where there is room.
+  for (let pass = 0; pass < 60; pass += 1) {
+    for (let i = 0; i < pins.length; i += 1) {
+      for (let j = i + 1; j < pins.length; j += 1) {
+        const dx = pins[j].x - pins[i].x;
+        const dy = pins[j].y - pins[i].y;
+        if (Math.hypot(dx, dy) >= PIN_GAP) continue;
+        const need = Math.sqrt(Math.max(PIN_GAP ** 2 - dy ** 2, 0)) - Math.abs(dx);
+        const side = dx < 0 ? -1 : 1;
+        pins[i].x -= (side * need) / 2;
+        pins[j].x += (side * need) / 2;
+      }
+    }
+    pins.forEach((pin) => {
+      pin.x = clamp(pin.x, PIN_EDGE, screen.width - PIN_EDGE);
+    });
+  }
   return pins;
 };
